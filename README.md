@@ -2,6 +2,14 @@
 
 A 2-player team game for two Xbox controllers. Build walls and towers on an isometric map, then defend the castle against goblins in first-person split screen.
 
+**Build:** both players place walls and towers around the castle on a shared isometric map.
+
+![Build stage: an isometric voxel castle ringed by walls and towers](docs/build.jpg)
+
+**Fight:** first-person split screen, crossbow or sword, while the Zombie King brings a storm.
+
+![Fight stage: split screen with a goblin on the left and the Zombie King on the right](docs/fight.jpg)
+
 ```sh
 uv run tools/map_controller.py   # one-off: teach the game your controller's layout
 uv run tools/pad_test.py         # checklist: which button does which game action

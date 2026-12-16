@@ -60,7 +60,8 @@ uv run sims/sword.py    # sword reach, arc and damage
 uvx ruff check castle tools && uvx ruff format castle tools
 ```
 
-Ask before taking screenshots of the game.
+Ask before taking screenshots of the game. With approval, `uv run tools/screenshots.py` re-renders the
+README images in `docs/` offscreen; look at them before committing, since the fight scene varies.
 
 ## Code style
 

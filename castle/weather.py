@@ -9,10 +9,10 @@ from . import config as C
 from .scenery import HORIZON
 from .voxels import BoxMesh
 
-STORM_SKY = (0.42, 0.32, 0.55)
+STORM_SKY = (0.5, 0.4, 0.62)
 STORM_FOG = (0.28, 0.22, 0.36)
 STORM_CLOUDS = (0.32, 0.3, 0.38)
-STORM_AMBIENT = (0.3, 0.26, 0.42)
+STORM_AMBIENT = (0.38, 0.34, 0.5)
 FLASH = (1.6, 1.6, 2.0)
 
 
@@ -76,7 +76,7 @@ class Storm:
         clouds = _mix(_mix((1, 1, 1), STORM_CLOUDS, s), FLASH, f * 0.5)
         for cloud in scenery.clouds:
             cloud.setColorScale(*clouds, 1)
-        dim = 1 - 0.6 * s
+        dim = 1 - 0.45 * s
         sun = self.sun_colour
         self.game.sun.node().setColor(
             Vec4(sun[0] * dim, sun[1] * dim * 0.9, sun[2] * dim, 1)

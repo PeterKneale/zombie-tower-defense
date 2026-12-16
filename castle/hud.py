@@ -100,7 +100,7 @@ class BossBar:
         self.label = OnscreenText(
             "",
             parent=game.aspect2d,
-            pos=(0, 0.64),
+            pos=(0, 0.665),
             scale=0.055,
             fg=GOLD_TEXT,
             shadow=(0, 0, 0, 1),

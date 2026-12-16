@@ -89,7 +89,9 @@ class MapController(ShowBase):
 
     def _quit(self):
         if not self.done:
-            print(f"Quit at step {self.step + 1} of {len(STEPS)}: NOT saved. {MAP_FILE.name} is unchanged.")
+            print(
+                f"Quit at step {self.step + 1} of {len(STEPS)}: NOT saved. {MAP_FILE.name} is unchanged."
+            )
         self.userExit()
 
     def _pads(self):

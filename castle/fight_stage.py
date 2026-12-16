@@ -100,7 +100,8 @@ class Player:
         self.crossbow.reparentTo(self.held)
         self.crossbow.setPos(0.22, 0.45, -0.22)
         self.sword = self.held.attachNewNode("sword-pivot")
-        self.sword.setPos(0.28, 0.5, -0.38)
+        self.sword.setPos(0.3, 0.75, -0.48)
+        self.sword.setScale(0.8)
         sword_model().reparentTo(self.sword)
         self.sword.hide()
         hand = self.rig.limbs["arm_r"]
@@ -239,7 +240,7 @@ class Player:
             self.rig.limbs["arm_r"].setP(70 + 40 * math.sin(math.pi * t))
             self.rig.limbs["arm_r"].setR(-40 + 80 * e)
         else:
-            self.sword.setHpr(10, -15, 20)
+            self.sword.setHpr(-10, -40, -25)
             self.rig.limbs["arm_r"].setR(0)
 
     def _place(self):
