@@ -46,3 +46,18 @@ Tuning numbers (costs, coins, goblin count, speeds, `SFX_VOLUME`) live in `castl
 
 Sound effects are synthesised in `castle/sfx.py` at startup and written to `.cache/sfx/`. Player 1's
 sounds play from the left speaker, player 2's from the right.
+
+## Future ideas
+
+Ideas borrowed from other kinds of games, roughly in order of how well they fit.
+
+- **Traps** (action tower defence): spikes, sticky tar, bounce pads and rolling logs placed in the build stage.
+- **Revive your teammate** (co-op shooters): out of hearts means you fall down until the other player holds B to pick you up.
+- **Upgrade cards between waves** (roguelites): pick one of three, like "bolts go through baddies", "sword sets things on fire" or "+2 hearts".
+- **Build and mine during the fight** (Minecraft and Fortnite): chop trees or mine stone for blocks, then drop a wall in front of you.
+- **Tower types and upgrades** (classic tower defence): cannon for groups, ice tower that slows, fire tower that burns.
+- **A pet** (Minecraft's tamed wolves): a dog that follows you and bites baddies, with armour to buy.
+- **Weapons you jump into** (siege games): a catapult or giant crossbow on the castle walls.
+- **Day and night** (survival games): build by daylight, the baddies come at sunset, and each night is darker.
+- **A map of levels** (level-select strategy games): snow, desert and swamp islands, each with its own baddie, such as skeleton archers or wall-climbing spiders.
+- **Stickers and trophies**: "Beat the Zombie King with only swords" or "Win without losing a heart", collected in a sticker book.
