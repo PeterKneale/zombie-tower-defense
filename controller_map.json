@@ -1,0 +1,118 @@
+{
+  "Xbox Wireless Controller": {
+    "a": [
+      {
+        "button": 0
+      }
+    ],
+    "b": [
+      {
+        "button": 1
+      }
+    ],
+    "x": [
+      {
+        "button": 3
+      }
+    ],
+    "y": [
+      {
+        "button": 4
+      }
+    ],
+    "lb": [
+      {
+        "button": 6
+      }
+    ],
+    "rb": [
+      {
+        "button": 7
+      }
+    ],
+    "start": [
+      {
+        "button": 11
+      }
+    ],
+    "back": [
+      {
+        "button": 10
+      }
+    ],
+    "up": [
+      {
+        "hat": [
+          17,
+          19
+        ]
+      }
+    ],
+    "down": [
+      {
+        "hat": [
+          16,
+          18
+        ]
+      }
+    ],
+    "left": [
+      {
+        "hat": [
+          16,
+          19
+        ]
+      }
+    ],
+    "right": [
+      {
+        "hat": [
+          17,
+          18
+        ]
+      }
+    ],
+    "left_x": [
+      {
+        "axis": 0,
+        "rest": -0.002,
+        "full": 1.0
+      }
+    ],
+    "left_y": [
+      {
+        "axis": 1,
+        "rest": -0.03,
+        "full": 1.0
+      }
+    ],
+    "right_x": [
+      {
+        "axis": 2,
+        "rest": 0.5,
+        "full": 1.0
+      }
+    ],
+    "right_y": [
+      {
+        "axis": 3,
+        "rest": 0.501,
+        "full": 0.0
+      }
+    ],
+    "lt": [
+      {
+        "axis": 4,
+        "rest": 0.0,
+        "full": 1.0
+      }
+    ],
+    "rt": [
+      {
+        "axis": 5,
+        "rest": 0.0,
+        "full": 1.0
+      }
+    ]
+  }
+}

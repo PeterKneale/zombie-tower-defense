@@ -1,0 +1,8 @@
+[project]
+name = "castle-defenders"
+version = "0.1.0"
+description = "Two-player co-op castle defence for Xbox controllers, built with Panda3D"
+requires-python = ">=3.13"
+dependencies = [
+    "panda3d>=1.10.16",
+]

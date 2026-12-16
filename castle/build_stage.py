@@ -1,0 +1,238 @@
+import math
+
+from direct.gui.DirectGui import DirectFrame
+from direct.gui.OnscreenText import OnscreenText
+from panda3d.core import (
+    TextNode,
+    TextProperties,
+    TextPropertiesManager,
+    TransparencyAttrib,
+)
+
+from . import config as C
+from .sfx import player_balance
+from .voxels import BoxMesh
+
+FIRST_REPEAT = 0.25
+# the isometric camera looks north-east, so screen directions run diagonally across the grid
+SCREEN_STEPS = [(1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1)]
+DPAD_STEPS = {"up": (0, 1), "right": (1, 0), "down": (0, -1), "left": (-1, 0)}
+REPEAT = 0.12
+CAN_BUILD = (0.3, 1.0, 0.3, 0.35)
+CANT_BUILD = (1.0, 0.2, 0.2, 0.35)
+
+
+def _text_styles():
+    manager = TextPropertiesManager.getGlobalPtr()
+    for name, colour in (
+        ("dim", (0.55, 0.55, 0.6, 1)),
+        ("gold", (1, 0.85, 0.25, 1)),
+        ("ok", (1, 1, 1, 1)),
+    ):
+        props = TextProperties()
+        props.setTextColor(colour)
+        manager.setProperties(name, props)
+
+
+def _style(name, text):
+    return f"\1{name}\1{text}\2"
+
+
+def cursor_model(color):
+    m = BoxMesh()
+    t = 0.12
+    m.box((0, 0, 0), (1, t, 0.05), color)
+    m.box((0, 1 - t, 0), (1, t, 0.05), color)
+    m.box((0, 0, 0), (t, 1, 0.05), color)
+    m.box((1 - t, 0, 0), (t, 1, 0.05), color)
+    node = m.node_path("cursor")
+    fill = BoxMesh()
+    fill.box((t, t, 0), (1 - 2 * t, 1 - 2 * t, 0.02), (1, 1, 1, 1))
+    fill_node = fill.node_path("cursor-fill")
+    fill_node.reparentTo(node)
+    node.setTransparency(TransparencyAttrib.MAlpha)
+    node.setLightOff()
+    node.setBin("fixed", 10)
+    node.setDepthTest(False)
+    node.setDepthWrite(False)
+    return node, fill_node
+
+
+class BuildCursor:
+    def __init__(self, index, game, start):
+        self.index = index
+        self.x, self.y = start
+        self.ready = False
+        self.repeat = 0.0
+        self.stick_held = False
+        self.node, self.fill = cursor_model(C.PLAYER_COLORS[index])
+        self.node.reparentTo(game.render)
+        self.sfx = game.sfx
+
+    def move(self, dx, dy):
+        x = max(0, min(C.MAP_SIZE - 1, self.x + dx))
+        y = max(0, min(C.MAP_SIZE - 1, self.y + dy))
+        if (x, y) != (self.x, self.y):
+            self.x, self.y = x, y
+            self.sfx.play("tick", player_balance(self.index), vary=0)
+
+    def update(self, dt, pad):
+        for name, (dx, dy) in DPAD_STEPS.items():
+            if pad.action_pressed(f"cursor {name}"):
+                self.move(dx, dy)
+
+        lx, ly = pad.left
+        if abs(lx) > 0.5 or abs(ly) > 0.5:
+            self.repeat -= dt
+            if not self.stick_held or self.repeat <= 0:
+                sector = round(math.atan2(ly, lx) / (math.pi / 4)) % 8
+                self.move(*SCREEN_STEPS[sector])
+                self.repeat = REPEAT if self.stick_held else FIRST_REPEAT
+                self.stick_held = True
+        else:
+            self.stick_held = False
+
+
+class BuildStage:
+    def __init__(self, game):
+        self.game = game
+        self.world = game.world
+        game.set_split_screen(False)
+        _text_styles()
+        self.cursors = [
+            BuildCursor(0, game, (C.CASTLE_MIN - 3, C.CASTLE_MIN + 1)),
+            BuildCursor(1, game, (C.CASTLE_MAX + 3, C.CASTLE_MIN + 1)),
+        ]
+
+        self.title = OnscreenText(
+            f"Wave {game.wave}: build your defences!",
+            pos=(0, 0.9),
+            scale=0.08,
+            fg=(1, 1, 1, 1),
+            shadow=(0, 0, 0, 1),
+        )
+        self.help = OnscreenText(
+            "Move: stick or d-pad     Towers shoot goblins and zombies by themselves!",
+            pos=(0, -0.95),
+            scale=0.05,
+            fg=(1, 1, 1, 1),
+            shadow=(0, 0, 0, 1),
+        )
+        self.frames = []
+        self.panels = []
+        for i, (corner, x, align) in enumerate(
+            (
+                (game.a2dTopLeft, 0.06, TextNode.ALeft),
+                (game.a2dTopRight, -0.06, TextNode.ARight),
+            )
+        ):
+            left = 0.02 if i == 0 else -0.72
+            frame = DirectFrame(
+                parent=corner,
+                frameColor=(0.05, 0.05, 0.1, 0.65),
+                frameSize=(left, left + 0.7, -0.62, -0.03),
+            )
+            self.frames.append(frame)
+            self.panels.append(
+                OnscreenText(
+                    "",
+                    parent=corner,
+                    pos=(x, -0.12),
+                    scale=0.06,
+                    align=align,
+                    fg=C.PLAYER_COLORS[i],
+                    shadow=(0, 0, 0, 1),
+                    mayChange=True,
+                )
+            )
+        self._place_cursors()
+
+    def exit(self):
+        for c in self.cursors:
+            c.node.removeNode()
+        for t in [self.title, self.help] + self.panels:
+            t.destroy()
+        for f in self.frames:
+            f.destroy()
+
+    def update(self, dt):
+        pads = self.game.pads
+        for i, (cursor, pad) in enumerate(zip(self.cursors, pads)):
+            if pad is None:
+                continue
+            if pad.action_pressed("ready"):
+                cursor.ready = not cursor.ready
+                self.game.sfx.play(
+                    "ready" if cursor.ready else "unready", player_balance(i), vary=0
+                )
+            if cursor.ready:
+                continue
+            cursor.update(dt, pad)
+            if pad.action_pressed("build wall"):
+                self._build(i, cursor, "wall")
+            if pad.action_pressed("build tower"):
+                self._build(i, cursor, "tower")
+            if pad.action_pressed("remove"):
+                self._remove(i, cursor)
+
+        self._place_cursors()
+        self._refresh_panels()
+
+        playing = [c for c, pad in zip(self.cursors, pads) if pad is not None]
+        if playing and all(c.ready for c in playing):
+            self.game.start_fight()
+
+    def _build(self, i, cursor, kind):
+        cost = C.ITEMS[kind]["cost"]
+        if self.world.can_build(cursor.x, cursor.y) and self.game.coins[i] >= cost:
+            self.game.coins[i] -= cost
+            self.world.place(cursor.x, cursor.y, kind, i)
+            self.game.sfx.play("place", player_balance(i))
+        else:
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+
+    def _remove(self, i, cursor):
+        item = self.world.items.get((cursor.x, cursor.y))
+        if item and item.owner == i:
+            self.world.remove(cursor.x, cursor.y)
+            self.game.coins[i] += C.ITEMS[item.kind]["cost"]
+            self.game.sfx.play("remove", player_balance(i))
+        else:
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+
+    def _place_cursors(self):
+        same = (
+            self.cursors[0].x == self.cursors[1].x
+            and self.cursors[0].y == self.cursors[1].y
+        )
+        for c in self.cursors:
+            nudge = (0.08 if c.index else -0.08) if same else 0
+            c.node.setPos(c.x + nudge, c.y + nudge, self.world.height(c.x, c.y) + 0.1)
+            c.node.setAlphaScale(0.35 if c.ready else 1.0)
+            ok = (
+                self.world.can_build(c.x, c.y)
+                and self.game.coins[c.index] >= C.ITEMS["wall"]["cost"]
+            )
+            c.fill.setColor(CAN_BUILD if ok else CANT_BUILD)
+
+    def _refresh_panels(self):
+        for i, panel in enumerate(self.panels):
+            name = C.PLAYER_NAMES[i].upper()
+            if self.game.pads[i] is None:
+                panel.setText(f"{name}\n\nConnect a\ncontroller")
+                continue
+            coins = self.game.coins[i]
+            lines = [name, _style("gold", f"Coins: {coins}"), ""]
+            for button, kind in (("A", "wall"), ("X", "tower")):
+                item = C.ITEMS[kind]
+                style = "ok" if coins >= item["cost"] else "dim"
+                lines.append(
+                    _style(style, f"{button}  {item['name']}  ({item['cost']})")
+                )
+            lines.append(_style("ok", "B  Remove"))
+            lines.append("")
+            ready = self.cursors[i].ready
+            lines.append(
+                _style("gold", "READY!") if ready else _style("ok", "Y  when ready")
+            )
+            panel.setText("\n".join(lines))
