@@ -8,6 +8,15 @@ ITEMS = {
     "wall": {"name": "Wall", "cost": 5, "height": 3, "hp": 6, "smash_cost": 10},
     "tower": {"name": "Tower", "cost": 30, "height": 5, "hp": 15, "smash_cost": 25},
 }
+# worst to best; shields are extra hearts that take hits first and refill each wave and respawn
+ARMOUR = [
+    {"name": "No armour", "cost": 0, "shields": 0, "colour": None},
+    {"name": "Leather", "cost": 10, "shields": 2, "colour": (0.55, 0.33, 0.16, 1)},
+    {"name": "Gold", "cost": 20, "shields": 3, "colour": (1.0, 0.8, 0.15, 1)},
+    {"name": "Stone", "cost": 35, "shields": 4, "colour": (0.5, 0.5, 0.52, 1)},
+    {"name": "Iron", "cost": 50, "shields": 6, "colour": (0.86, 0.87, 0.9, 1)},
+    {"name": "Diamond", "cost": 75, "shields": 8, "colour": (0.3, 0.9, 0.95, 1)},
+]
 TOWER_RANGE = 7.0
 TOWER_RELOAD = 1.5
 GOBLIN_REWARD = 5

@@ -78,6 +78,8 @@ class Game(ShowBase):
         self.stage = None
         self.wave = 1
         self.coins = [C.START_COINS, C.START_COINS]
+        # index into C.ARMOUR; kept when the castle falls
+        self.armour = [0, 0]
         self.start_build()
         self.taskMgr.add(self._update, "game-update")
 

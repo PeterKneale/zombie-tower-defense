@@ -28,7 +28,7 @@ def _text_styles():
         ("dim", (0.55, 0.55, 0.6, 1)),
         ("gold", (1, 0.85, 0.25, 1)),
         ("ok", (1, 1, 1, 1)),
-    ):
+    ) + tuple((a["name"], a["colour"]) for a in C.ARMOUR if a["colour"]):
         props = TextProperties()
         props.setTextColor(colour)
         manager.setProperties(name, props)
@@ -130,7 +130,7 @@ class BuildStage:
             frame = DirectFrame(
                 parent=corner,
                 frameColor=(0.05, 0.05, 0.1, 0.65),
-                frameSize=(left, left + 0.7, -0.62, -0.03),
+                frameSize=(left, left + 0.7, -0.8, -0.03),
             )
             self.frames.append(frame)
             self.panels.append(
@@ -174,6 +174,10 @@ class BuildStage:
                 self._build(i, cursor, "tower")
             if pad.action_pressed("remove"):
                 self._remove(i, cursor)
+            if pad.action_pressed("better armour"):
+                self._change_armour(i, 1)
+            if pad.action_pressed("cheaper armour"):
+                self._change_armour(i, -1)
 
         self._place_cursors()
         self._refresh_panels()
@@ -200,6 +204,21 @@ class BuildStage:
         else:
             self.game.sfx.play("nope", player_balance(i), vary=0)
 
+    def _change_armour(self, i, step):
+        """Steps one kind up or down, paying or refunding the difference in price."""
+        now = self.game.armour[i]
+        new = now + step
+        if not 0 <= new < len(C.ARMOUR):
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+            return
+        price = C.ARMOUR[new]["cost"] - C.ARMOUR[now]["cost"]
+        if price > self.game.coins[i]:
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+            return
+        self.game.coins[i] -= price
+        self.game.armour[i] = new
+        self.game.sfx.play("clang" if step > 0 else "remove", player_balance(i))
+
     def _place_cursors(self):
         same = (
             self.cursors[0].x == self.cursors[1].x
@@ -222,7 +241,16 @@ class BuildStage:
                 panel.setText(f"{name}\n\nConnect a\ncontroller")
                 continue
             coins = self.game.coins[i]
-            lines = [name, _style("gold", f"Coins: {coins}"), ""]
+            level = self.game.armour[i]
+            armour = C.ARMOUR[level]
+            lines = [
+                name,
+                _style("gold", f"Coins: {coins}"),
+                _style(armour["name"], f"{armour['name']} armour")
+                if level
+                else _style("dim", armour["name"]),
+                "",
+            ]
             for button, kind in (("A", "wall"), ("X", "tower")):
                 item = C.ITEMS[kind]
                 style = "ok" if coins >= item["cost"] else "dim"
@@ -230,6 +258,14 @@ class BuildStage:
                     _style(style, f"{button}  {item['name']}  ({item['cost']})")
                 )
             lines.append(_style("ok", "B  Remove"))
+            if level + 1 < len(C.ARMOUR):
+                better = C.ARMOUR[level + 1]
+                price = better["cost"] - armour["cost"]
+                style = "ok" if coins >= price else "dim"
+                lines.append(_style(style, f"RB  {better['name']}  ({price})"))
+            else:
+                lines.append(_style("gold", "Best armour!"))
+            lines.append(_style("ok", "LB  Sell back") if level else "")
             lines.append("")
             ready = self.cursors[i].ready
             lines.append(

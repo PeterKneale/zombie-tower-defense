@@ -24,7 +24,7 @@ DRAW_TIME = 0.25
 WEAPON_NAMES = {"crossbow": "Crossbow", "sword": "Sword"}
 
 
-def player_model(color):
+def player_model(color, armour=None):
     r = Rig("player")
     dark = (color[0] * 0.5, color[1] * 0.5, color[2] * 0.5, 1)
     skin = (0.95, 0.8, 0.65, 1)
@@ -35,17 +35,34 @@ def player_model(color):
     b.box((-0.23, -0.23, 1.82), (0.46, 0.46, 0.14), (0.35, 0.22, 0.1, 1))
     b.box((-0.14, 0.22, 1.66), (0.08, 0.02, 0.08), (0.1, 0.1, 0.2, 1))
     b.box((0.06, 0.22, 1.66), (0.08, 0.02, 0.08), (0.1, 0.1, 0.2, 1))
+    legs, arms = [], []
+    if armour:
+        trim = (armour[0] * 0.7, armour[1] * 0.7, armour[2] * 0.7, 1)
+        b.box((-0.25, -0.25, 1.84), (0.5, 0.5, 0.15), armour)
+        b.box((-0.25, 0.2, 1.78), (0.5, 0.05, 0.06), trim)
+        b.box((-0.25, -0.25, 1.5), (0.5, 0.05, 0.34), armour)
+        b.box((-0.25, -0.25, 1.56), (0.05, 0.5, 0.28), armour)
+        b.box((0.2, -0.25, 1.56), (0.05, 0.5, 0.28), armour)
+        b.box((-0.33, -0.18, 0.92), (0.66, 0.36, 0.56), armour)
+        # team colour badge front and back, so you can still tell who's who
+        b.box((-0.1, 0.18, 1.1), (0.2, 0.02, 0.22), color)
+        b.box((-0.1, -0.2, 1.1), (0.2, 0.02, 0.22), color)
+        legs = [
+            ((-0.13, -0.14, -0.6), (0.26, 0.28, 0.45), armour),
+            ((-0.13, -0.15, -0.8), (0.26, 0.3, 0.2), trim),
+        ]
+        arms = [((-0.11, -0.11, -0.28), (0.22, 0.22, 0.32), armour)]
     for side in (-1, 1):
         name = "l" if side < 0 else "r"
         r.limb(
             f"leg_{name}",
             (0.14 * side, 0, 0.8),
-            [((-0.11, -0.12, -0.8), (0.22, 0.24, 0.8), dark)],
+            [((-0.11, -0.12, -0.8), (0.22, 0.24, 0.8), dark)] + legs,
         )
         r.limb(
             f"arm_{name}",
             (0.38 * side, 0, 1.45),
-            [((-0.08, -0.08, -0.62), (0.16, 0.16, 0.62), color)],
+            [((-0.08, -0.08, -0.62), (0.16, 0.16, 0.62), color)] + arms,
         )
     return r.finish()
 
@@ -82,7 +99,9 @@ class Player:
         self.pitch = -5.0
         self.cooldown = 0.0
         self.cam = game.fight_cams[index]
-        self.rig = player_model(C.PLAYER_COLORS[index])
+        self.armour = C.ARMOUR[game.armour[index]]
+        self.shields = self.armour["shields"]
+        self.rig = player_model(C.PLAYER_COLORS[index], self.armour["colour"])
         self.body = self.rig.root
         self.body.reparentTo(game.render)
         self.stride = 0.0
@@ -126,8 +145,12 @@ class Player:
     def hurt(self, amount, source, sfx):
         if not self.alive:
             return
+        blocked = min(self.shields, amount)
+        self.shields -= blocked
+        amount -= blocked
         self.hearts = max(0, self.hearts - amount)
-        self.hurt_flash = 0.5
+        if amount:
+            self.hurt_flash = 0.5
         self.shake = max(self.shake, 0.15)
         away = self.pos - source
         away.z = 0
@@ -135,7 +158,7 @@ class Player:
             away.normalize()
             self.push = away * 7
             self.vz = max(self.vz, 3.5)
-        sfx.play("hurt", player_balance(self.index))
+        sfx.play("hurt" if amount else "clang", player_balance(self.index))
         if self.hearts == 0:
             self.knocked = C.RESPAWN_TIME
             self.body.hide()
@@ -148,6 +171,7 @@ class Player:
             self.knocked -= dt
             if self.knocked <= 0:
                 self.hearts = C.PLAYER_HEARTS
+                self.shields = self.armour["shields"]
                 self.pos = Vec3(self.start)
                 self.vz = 0.0
                 self.body.show()

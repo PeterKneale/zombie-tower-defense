@@ -12,16 +12,25 @@ HEART_PIXELS = [
     "..XXX..",
     "...X...",
 ]
+SHIELD_PIXELS = [
+    "XXXXXXX",
+    "XXXXXXX",
+    "XXXXXXX",
+    ".XXXXX.",
+    ".XXXXX.",
+    "..XXX..",
+]
 FULL = (0.95, 0.15, 0.2, 1)
 GOLD_TEXT = (1, 0.85, 0.25, 1)
 EMPTY = (0.25, 0.2, 0.22, 0.8)
+ICON_GAP = 0.065
 
 
-def pixel_heart(parent, size):
-    """A pixel-art heart made of little squares, centred on its node."""
-    root = parent.attachNewNode("heart")
-    rows, cols = len(HEART_PIXELS), len(HEART_PIXELS[0])
-    for r, row in enumerate(HEART_PIXELS):
+def pixel_icon(parent, size, pixels=HEART_PIXELS):
+    """A pixel-art icon made of little squares, centred on its node."""
+    root = parent.attachNewNode("icon")
+    rows, cols = len(pixels), len(pixels[0])
+    for r, row in enumerate(pixels):
         for c, ch in enumerate(row):
             if ch == "X":
                 cm = CardMaker("px")
@@ -39,11 +48,17 @@ class PlayerHud:
     def __init__(self, index, game, anchor):
         self.root = anchor.attachNewNode("hud")
         self.hearts = []
-        gap = 0.065
         for i in range(C.PLAYER_HEARTS):
-            heart = pixel_heart(self.root, 0.008)
-            heart.setPos((i - (C.PLAYER_HEARTS - 1) / 2) * gap, 0, 0.71)
+            heart = pixel_icon(self.root, 0.008)
+            heart.setPos((i - (C.PLAYER_HEARTS - 1) / 2) * ICON_GAP, 0, 0.71)
             self.hearts.append(heart)
+        armour = C.ARMOUR[game.armour[index]]
+        self.shield_colour = armour["colour"]
+        self.shields = []
+        for i in range(armour["shields"]):
+            shield = pixel_icon(self.root, 0.008, SHIELD_PIXELS)
+            shield.setPos((i - (armour["shields"] - 1) / 2) * ICON_GAP, 0, 0.645)
+            self.shields.append(shield)
         # render2d spans -1..1 whatever the window shape, so these always cover exactly one half
         x0, x1 = (-1, 0) if index == 0 else (0, 1)
         self.overlays = game.render2d.attachNewNode("overlays")
@@ -70,6 +85,8 @@ class PlayerHud:
     def update(self, player):
         for i, heart in enumerate(self.hearts):
             heart.setColor(FULL if i < player.hearts else EMPTY)
+        for i, shield in enumerate(self.shields):
+            shield.setColor(self.shield_colour if i < player.shields else EMPTY)
         self.flash["frameColor"] = (1, 0, 0, min(0.45, player.hurt_flash))
         if player.knocked > 0:
             self.grey.show()

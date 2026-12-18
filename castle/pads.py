@@ -32,6 +32,8 @@ ACTIONS = {
     "build wall": ["a"],
     "build tower": ["x"],
     "remove": ["b"],
+    "better armour": ["rb"],
+    "cheaper armour": ["lb"],
     "ready": ["y", "start"],
     "jump": ["a"],
     "fire": ["rt"],

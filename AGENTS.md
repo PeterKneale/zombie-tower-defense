@@ -57,6 +57,7 @@ uv run sims/towers.py   # towers defending alone
 uv run sims/aggro.py    # baddies chasing, giving up and wall-top safety
 uv run sims/storm.py    # boss storm, lightning and frame time
 uv run sims/sword.py    # sword reach, arc and damage
+uv run sims/armour.py   # buying and selling armour, shield hearts, keeping it after a loss
 uvx ruff check castle tools && uvx ruff format castle tools
 ```
 

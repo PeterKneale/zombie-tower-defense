@@ -28,6 +28,8 @@ per controller model. It saves `controller_map.json`, which the game reads.
 | A | build a wall (5 coins) | jump |
 | X | build a shooting tower (30 coins) | switch crossbow / sword |
 | B | remove your own piece (refund) | |
+| RB | buy better armour | |
+| LB | sell armour back a step (refund) | |
 | RT | | fire the crossbow or swing the sword |
 | Y | ready (both players) | back to the castle roof |
 
@@ -36,6 +38,7 @@ per controller model. It saves `controller_map.json`, which the game reads.
 - Goblins are worth 5 coins and need two hits. Zombies are slower, need three hits and are worth 10.
 - Halfway through every wave the Zombie King arrives: a big boss with lots of hearts who chases players on the ground, pounds the castle and brings a thunderstorm.
 - Each player has 10 hearts. Baddies that reach you hurt you, and zombies (and goblins, a little closer) chase anyone who comes near. Standing on a wall or the castle keeps you safe. Lose all your hearts and you're back on the roof after a few seconds.
+- Armour, from worst to best: leather, gold, stone, iron, diamond. It gives you shield hearts (2, 3, 4, 6 or 8) that take hits before your real hearts and refill each wave and when you're back on the roof. Everyone can see the armour you're wearing, and you keep it even if the castle falls. Each step up costs the difference in price, so diamond costs 75 coins in all.
 - The sword does 2 damage instead of the crossbow's 1, but only reaches about 2 squares in front of you.
 - The mini-map at the bottom shows both players, every baddie and the castle.
 - Coins go to whoever (or whose tower) made the kill, and can be spent in the next build stage.
