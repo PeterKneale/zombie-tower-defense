@@ -3,6 +3,10 @@ sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]
 from panda3d.core import loadPrcFileData
 loadPrcFileData("", "window-type offscreen\naudio-library-name null\nnotify-level-display error")
 from castle.game import Game
+import castle.config
+castle.config.CATAPULT_FROM_WAVE = 99  # sims/catapult.py covers the catapult
+castle.config.RIDERS_PER_WAVE = 0
+castle.config.PIGGY_EVERY_WAVE = False
 from castle import config as C
 
 class FakePad:
@@ -79,10 +83,10 @@ while not s.result and t < 60*150:
     step(); t+=1
     if s.goblins:
         pl=s.players[1]
-        gp=min(s.goblins, key=lambda gg:(gg.pos-pl.pos).length()).pos
+        near=min(s.goblins, key=lambda gg:(gg.pos-pl.pos).length()); gp=near.pos
         dx,dy=gp.x-pl.pos.x, gp.y-pl.pos.y
         pl.yaw=math.degrees(math.atan2(-dx,dy))
-        dz=0.6-(pl.pos.z+C.EYE_HEIGHT); pl.pitch=math.degrees(math.atan2(dz, math.hypot(dx,dy)))
+        dz=gp.z+min(0.6, near.height*0.5)-(pl.pos.z+C.EYE_HEIGHT); pl.pitch=math.degrees(math.atan2(dz, math.hypot(dx,dy)))
 print("round2 result", s.result, "castle", s.castle_hp, "removed", kills[0], "shots", shots[0], "secs", t/60)
 # round 3: jump on the roof, then walk off the roof, check nobody sinks through
 p0.now=set(); p1.now=set(); step(2)

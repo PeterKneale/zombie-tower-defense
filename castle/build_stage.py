@@ -10,6 +10,8 @@ from panda3d.core import (
 )
 
 from . import config as C
+from .golem import Golem
+from .horse import Horse
 from .sfx import player_balance
 from .voxels import BoxMesh
 
@@ -25,9 +27,13 @@ CANT_BUILD = (1.0, 0.2, 0.2, 0.35)
 def _text_styles():
     manager = TextPropertiesManager.getGlobalPtr()
     for name, colour in (
-        ("dim", (0.55, 0.55, 0.6, 1)),
-        ("gold", (1, 0.85, 0.25, 1)),
-        ("ok", (1, 1, 1, 1)),
+        (
+            ("dim", (0.55, 0.55, 0.6, 1)),
+            ("gold", (1, 0.85, 0.25, 1)),
+            ("ok", (1, 1, 1, 1)),
+        )
+        + tuple((a["name"], a["colour"]) for a in C.ARMOUR if a["colour"])
+        + tuple((f"sword {s['name']}", s["colour"]) for s in C.SWORDS)
     ):
         props = TextProperties()
         props.setTextColor(colour)
@@ -97,8 +103,13 @@ class BuildStage:
     def __init__(self, game):
         self.game = game
         self.world = game.world
+        for golem in self.world.golems:
+            golem.go_home()
+        for horse in self.world.horses:
+            horse.go_home()
         game.set_split_screen(False)
         _text_styles()
+        self.flicked = [True, True]  # ignore a stick already held when the stage opens
         self.cursors = [
             BuildCursor(0, game, (C.CASTLE_MIN - 3, C.CASTLE_MIN + 1)),
             BuildCursor(1, game, (C.CASTLE_MAX + 3, C.CASTLE_MIN + 1)),
@@ -112,7 +123,7 @@ class BuildStage:
             shadow=(0, 0, 0, 1),
         )
         self.help = OnscreenText(
-            "Move: stick or d-pad     Towers shoot goblins and zombies by themselves!",
+            "Move: stick or d-pad     Right stick down: sell your sword back     View button: swap Blue and Red",
             pos=(0, -0.95),
             scale=0.05,
             fg=(1, 1, 1, 1),
@@ -130,7 +141,7 @@ class BuildStage:
             frame = DirectFrame(
                 parent=corner,
                 frameColor=(0.05, 0.05, 0.1, 0.65),
-                frameSize=(left, left + 0.7, -0.62, -0.03),
+                frameSize=(left, left + 0.7, -0.92, -0.03),
             )
             self.frames.append(frame)
             self.panels.append(
@@ -156,6 +167,9 @@ class BuildStage:
             f.destroy()
 
     def update(self, dt):
+        if any(pad and pad.action_pressed("swap players") for pad in self.game.pads):
+            self.game.swap_players()
+            self.game.sfx.play("switch", vary=0)
         pads = self.game.pads
         for i, (cursor, pad) in enumerate(zip(self.cursors, pads)):
             if pad is None:
@@ -171,9 +185,25 @@ class BuildStage:
             if pad.action_pressed("build wall"):
                 self._build(i, cursor, "wall")
             if pad.action_pressed("build tower"):
-                self._build(i, cursor, "tower")
+                if self._own_tower(i, cursor):
+                    self._set_on_fire(i, cursor)
+                else:
+                    self._build(i, cursor, "tower")
+            if pad.action_pressed("build golem"):
+                self._build_golem(i, cursor)
+            if pad.action_pressed("build horse"):
+                self._build_horse(i, cursor)
             if pad.action_pressed("remove"):
                 self._remove(i, cursor)
+            if pad.action_pressed("better armour"):
+                self._change_armour(i, 1)
+            if pad.action_pressed("cheaper armour"):
+                self._change_armour(i, -1)
+            # a flick of the right stick, the build stage's only free control
+            flick = 1 if pad.right[1] > 0.6 else -1 if pad.right[1] < -0.6 else 0
+            if flick and not self.flicked[i]:
+                self._change_sword(i, flick)
+            self.flicked[i] = flick != 0
 
         self._place_cursors()
         self._refresh_panels()
@@ -191,7 +221,63 @@ class BuildStage:
         else:
             self.game.sfx.play("nope", player_balance(i), vary=0)
 
+    def _own_tower(self, i, cursor):
+        item = self.world.items.get((cursor.x, cursor.y))
+        return item is not None and item.owner == i and item.kind == "tower"
+
+    def _set_on_fire(self, i, cursor):
+        if self.game.coins[i] < C.FIRE_UPGRADE_COST:
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+            return
+        self.game.coins[i] -= C.FIRE_UPGRADE_COST
+        self.world.remove(cursor.x, cursor.y)
+        self.world.place(cursor.x, cursor.y, "fire tower", i)
+        self.game.sfx.play("fwoosh", player_balance(i))
+
+    def _build_golem(self, i, cursor):
+        if (
+            self.world.can_build(cursor.x, cursor.y)
+            and self.game.coins[i] >= C.GOLEM_COST
+        ):
+            self.game.coins[i] -= C.GOLEM_COST
+            self.world.golems.append(Golem(self.world.root, cursor.x, cursor.y, i))
+            self.game.sfx.play("clang", player_balance(i), rate=0.6)
+        else:
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+
+    def _horse(self, i):
+        return next((h for h in self.world.horses if h.owner == i), None)
+
+    def _build_horse(self, i, cursor):
+        if (
+            self._horse(i) is None
+            and self.world.can_build(cursor.x, cursor.y)
+            and self.game.coins[i] >= C.HORSE_COST
+        ):
+            self.game.coins[i] -= C.HORSE_COST
+            self.world.horses.append(Horse(self.world.root, cursor.x, cursor.y, i))
+            self.game.sfx.play("place", player_balance(i))
+        else:
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+
     def _remove(self, i, cursor):
+        horse = self._horse(i)
+        if horse and horse.home == (cursor.x, cursor.y):
+            self.game.coins[i] += C.HORSE_COST
+            self.world.horses.remove(horse)
+            horse.remove()
+            self.game.sfx.play("remove", player_balance(i))
+            return
+        golem = next(
+            (g for g in self.world.golems if g.home == (cursor.x, cursor.y)), None
+        )
+        if golem and golem.owner == i:
+            # a worn golem is worth less, so selling and rebuying can't repair it
+            self.game.coins[i] += round(C.GOLEM_COST * golem.hp / C.GOLEM_KILLS)
+            self.world.golems.remove(golem)
+            golem.remove()
+            self.game.sfx.play("remove", player_balance(i))
+            return
         item = self.world.items.get((cursor.x, cursor.y))
         if item and item.owner == i:
             self.world.remove(cursor.x, cursor.y)
@@ -199,6 +285,36 @@ class BuildStage:
             self.game.sfx.play("remove", player_balance(i))
         else:
             self.game.sfx.play("nope", player_balance(i), vary=0)
+
+    def _change_armour(self, i, step):
+        """Steps one kind up or down, paying or refunding the difference in price."""
+        now = self.game.armour[i]
+        new = now + step
+        if not 0 <= new < len(C.ARMOUR):
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+            return
+        price = C.ARMOUR[new]["cost"] - C.ARMOUR[now]["cost"]
+        if price > self.game.coins[i]:
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+            return
+        self.game.coins[i] -= price
+        self.game.armour[i] = new
+        self.game.sfx.play("clang" if step > 0 else "remove", player_balance(i))
+
+    def _change_sword(self, i, step):
+        now = self.game.sword[i]
+        new = now + step
+        price = (
+            C.SWORDS[new]["cost"] - C.SWORDS[now]["cost"]
+            if 0 <= new < len(C.SWORDS)
+            else 0
+        )
+        if not 0 <= new < len(C.SWORDS) or price > self.game.coins[i]:
+            self.game.sfx.play("nope", player_balance(i), vary=0)
+            return
+        self.game.coins[i] -= price
+        self.game.sword[i] = new
+        self.game.sfx.play("swish" if step > 0 else "remove", player_balance(i))
 
     def _place_cursors(self):
         same = (
@@ -222,15 +338,48 @@ class BuildStage:
                 panel.setText(f"{name}\n\nConnect a\ncontroller")
                 continue
             coins = self.game.coins[i]
-            lines = [name, _style("gold", f"Coins: {coins}"), ""]
+            level = self.game.armour[i]
+            armour = C.ARMOUR[level]
+            sword = C.SWORDS[self.game.sword[i]]
+            lines = [
+                name,
+                _style("gold", f"Coins: {coins}"),
+                _style(armour["name"], f"{armour['name']} armour")
+                if level
+                else _style("dim", armour["name"]),
+                _style(f"sword {sword['name']}", f"{sword['name']} sword"),
+            ]
             for button, kind in (("A", "wall"), ("X", "tower")):
                 item = C.ITEMS[kind]
                 style = "ok" if coins >= item["cost"] else "dim"
-                lines.append(
-                    _style(style, f"{button}  {item['name']}  ({item['cost']})")
-                )
+                text = f"{button}  {item['name']}  ({item['cost']})"
+                if kind == "tower" and self._own_tower(i, self.cursors[i]):
+                    style = "ok" if coins >= C.FIRE_UPGRADE_COST else "dim"
+                    text = f"X  Set on fire!  ({C.FIRE_UPGRADE_COST})"
+                lines.append(_style(style, text))
+            style = "ok" if coins >= C.GOLEM_COST else "dim"
+            lines.append(_style(style, f"RT  Iron golem  ({C.GOLEM_COST})"))
+            if self._horse(i):
+                lines.append(_style("gold", "Horse and spear!"))
+            else:
+                style = "ok" if coins >= C.HORSE_COST else "dim"
+                lines.append(_style(style, f"LT  Horse  ({C.HORSE_COST})"))
             lines.append(_style("ok", "B  Remove"))
-            lines.append("")
+            if level + 1 < len(C.ARMOUR):
+                better = C.ARMOUR[level + 1]
+                price = better["cost"] - armour["cost"]
+                style = "ok" if coins >= price else "dim"
+                lines.append(_style(style, f"RB  {better['name']}  ({price})"))
+            else:
+                lines.append(_style("gold", "Best armour!"))
+            lines.append(_style("ok", "LB  Sell back") if level else "")
+            if self.game.sword[i] + 1 < len(C.SWORDS):
+                better = C.SWORDS[self.game.sword[i] + 1]
+                price = better["cost"] - sword["cost"]
+                style = "ok" if coins >= price else "dim"
+                lines.append(_style(style, f"R-stick {better['name']} sword ({price})"))
+            else:
+                lines.append(_style("gold", "Best sword!"))
             ready = self.cursors[i].ready
             lines.append(
                 _style("gold", "READY!") if ready else _style("ok", "Y  when ready")

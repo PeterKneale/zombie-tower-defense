@@ -1,4 +1,6 @@
+import json
 import math
+from pathlib import Path
 
 from direct.showbase.ShowBase import ShowBase
 from panda3d.core import (
@@ -20,6 +22,8 @@ from . import config as C
 from .build_stage import BuildStage
 from .effects import Ambience, Particles, Shockwaves, Vignette
 from .fight_stage import FightStage
+from .music import Music
+from .news import News
 from .pads import Pad
 from .scenery import HORIZON, SHADOW_MASK, Scenery
 from .sfx import Sfx
@@ -29,10 +33,10 @@ from .world import World
 
 loadPrcFileData(
     "",
-    """
+    f"""
     window-title Castle Defenders
     print-pipe-types #f
-    win-size 1280 720
+    win-size {C.WINDOW_SIZE[0]} {C.WINDOW_SIZE[1]}
     sync-video #t
     framebuffer-multisample 1
     multisamples 4
@@ -40,6 +44,8 @@ loadPrcFileData(
 )
 
 VERTICAL_FOV = 70
+# which controller (by serial number) is Blue (0) and which is Red (1)
+SEATS_FILE = Path(__file__).resolve().parent.parent / ".cache" / "players.json"
 
 
 class Game(ShowBase):
@@ -64,10 +70,16 @@ class Game(ShowBase):
         self.ambience = Ambience(self.render)
         self.vignette = Vignette(self.render2d)
         self.storm = Storm(self)
+        self.music = Music(self)
         self._fire_clock = 0.0
 
         self.pads = [None, None]
-        for device in self.devices.getDevices(InputDevice.DeviceClass.gamepad):
+        self._seats = json.loads(SEATS_FILE.read_text()) if SEATS_FILE.exists() else {}
+        # seat remembered controllers first, so a new one can't take their colour
+        for device in sorted(
+            self.devices.getDevices(InputDevice.DeviceClass.gamepad),
+            key=lambda d: d.serial_number not in self._seats,
+        ):
             self._connect(device)
         self.accept("connect-device", self._connect)
         self.accept("disconnect-device", self._disconnect)
@@ -78,7 +90,11 @@ class Game(ShowBase):
         self.stage = None
         self.wave = 1
         self.coins = [C.START_COINS, C.START_COINS]
+        # index into C.ARMOUR; kept when the castle falls
+        self.armour = [0, 0]
+        self.sword = [0, 0]  # index into C.SWORDS; kept when the castle falls
         self.start_build()
+        self.news = News(self)
         self.taskMgr.add(self._update, "game-update")
 
     def start_build(self, coins=None):
@@ -105,6 +121,7 @@ class Game(ShowBase):
         return C.WAVE_SIZE + C.WAVE_GROWTH * (self.wave - 1)
 
     def start_fight(self):
+        self.news.close()
         self.stage.exit()
         self.stage = FightStage(self)
 
@@ -129,13 +146,15 @@ class Game(ShowBase):
         for pad in self.pads:
             if pad:
                 pad.poll()
-        self.stage.update(dt)
+        if not self.news.update(dt, self.pads):
+            self.stage.update(dt)
         self.world.update(dt)
         self._update_fires(dt)
         self.particles.update(dt)
         self.shockwaves.update(dt)
         self.ambience.update(dt)
         self.storm.update(dt, getattr(self.stage, "boss", None) is not None)
+        self.music.update(dt)
         return task.cont
 
     def _update_fires(self, dt):
@@ -144,6 +163,8 @@ class Game(ShowBase):
             self._fire_clock -= 1 / 30
             for pos in self.world.fires:
                 self.particles.flame(pos)
+            for pos in self.world.tower_fires.values():
+                self.particles.flame(pos, 1.4)
             for pos in self.scenery.fires:
                 self.particles.flame(pos, 1.8)
 
@@ -152,10 +173,26 @@ class Game(ShowBase):
             return
         if any(p and p.device == device for p in self.pads):
             return
-        for i, p in enumerate(self.pads):
-            if p is None:
-                self.pads[i] = Pad(device)
-                return
+        seat = self._seats.get(device.serial_number) if device.serial_number else None
+        if seat is None or self.pads[seat] is not None:
+            seat = next((i for i, p in enumerate(self.pads) if p is None), None)
+        if seat is None:
+            return
+        self.pads[seat] = Pad(device)
+        self._remember_seats()
+
+    def swap_players(self):
+        """Swaps which controller is Blue and which is Red, and remembers it."""
+        self.pads.reverse()
+        self._remember_seats()
+
+    def _remember_seats(self):
+        for i, pad in enumerate(self.pads):
+            serial = getattr(getattr(pad, "device", None), "serial_number", "")
+            if serial:
+                self._seats[serial] = i
+        SEATS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SEATS_FILE.write_text(json.dumps(self._seats))
 
     def _disconnect(self, device):
         for i, p in enumerate(self.pads):

@@ -3,6 +3,10 @@ sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]
 from panda3d.core import loadPrcFileData, ClockObject
 loadPrcFileData("", "window-type offscreen\naudio-library-name null\nprint-pipe-types #f")
 from castle.game import Game
+import castle.config
+castle.config.CATAPULT_FROM_WAVE = 99  # sims/catapult.py covers the catapult
+castle.config.RIDERS_PER_WAVE = 0
+castle.config.PIGGY_EVERY_WAVE = False
 import castle.fight_stage as fs
 
 class Idle:

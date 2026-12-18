@@ -3,6 +3,10 @@ sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]
 from panda3d.core import loadPrcFileData, ClockObject, Vec3
 loadPrcFileData("", "window-type offscreen\naudio-library-name null\nprint-pipe-types #f")
 from castle.game import Game
+import castle.config
+castle.config.CATAPULT_FROM_WAVE = 99  # sims/catapult.py covers the catapult
+castle.config.RIDERS_PER_WAVE = 0
+castle.config.PIGGY_EVERY_WAVE = False
 from castle.goblins import Goblin
 from castle import config as C
 
@@ -45,9 +49,13 @@ print("hearts", h, "->", p.hearts)
 place((26.5, 26.5, 0))
 run(0.2)
 print("gave up", z.prey is None)
-# stand on a wall right next to a goblin: safe
+# walls are 1 high now and no longer safe; a tower top still is
 s.world.place(10, 26, "wall", 0)
 gob = Goblin(g.render, 10, 24, "goblin"); s.goblins.append(gob)
+place((10.5, 26.5, 1.0))
+run(2)
+print("goblin chases wall-top player", gob.prey is p, "z", round(p.pos.z, 2))
+s.world.remove(10, 26); s.world.place(10, 26, "tower", 0)
 place((10.5, 26.5, 3.0))
 run(2)
-print("goblin ignores wall-top player", gob.prey is None, "z", round(p.pos.z, 2))
+print("goblin ignores tower-top player", gob.prey is None, "z", round(p.pos.z, 2))

@@ -29,11 +29,15 @@ class Rig:
 
     def walk(self, phase, legs=35.0, arms=30.0):
         swing = math.sin(phase)
-        self.limbs["leg_l"].setP(legs * swing)
-        self.limbs["leg_r"].setP(-legs * swing)
-        if arms:
-            self.limbs["arm_l"].setP(-arms * swing)
-            self.limbs["arm_r"].setP(arms * swing)
+        # limbs can be missing: the Zombie King loses them
+        for name, angle in (
+            ("leg_l", legs),
+            ("leg_r", -legs),
+            ("arm_l", -arms),
+            ("arm_r", arms),
+        ):
+            if name in self.limbs and (arms or name.startswith("leg")):
+                self.limbs[name].setP(angle * swing)
 
     def stand(self):
         for node in self.limbs.values():

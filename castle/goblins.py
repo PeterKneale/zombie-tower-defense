@@ -6,7 +6,7 @@ from panda3d.core import TransparencyAttrib, Vec3
 from . import config as C
 from .rig import HealthBar, Rig
 from .voxels import box_model
-from .world import in_castle
+from .world import coin_stack_model, in_castle, in_map
 
 SKIN = (0.35, 0.75, 0.25, 1)
 TUNIC = (0.5, 0.32, 0.18, 1)
@@ -142,10 +142,15 @@ KINDS = {
 class Goblin:
     """A baddie: a goblin, a zombie or the Zombie King boss."""
 
+    solid = True  # False while weapons pass straight through it
+
     def __init__(self, parent, x, y, kind="goblin", hp=None):
         self.kind = kind
         self.spec = KINDS[kind]
         self.boss = kind == "boss"
+        self.big = self.boss or self.spec.get(
+            "big", False
+        )  # pounds the castle, reaches high
         self.hp = self.max_hp = hp or self.spec["hp"]
         self.speed = self.spec["speed"]
         self.height = self.spec["height"]
@@ -161,7 +166,15 @@ class Goblin:
         self.attacking = False
         self.prey = None
         self.flash = 0.0
+        self.coins = 0
+        self.bag = None
+        self.shed = []
+        self.pushing = False  # on a catapult crew, which moves it
+        self.sink = 0.0
+        self.lean = 0.0
         self.alive = True
+        self.burning = 0.0
+        self.burn_owner = 0
         self._phase = random.uniform(0, 6.28)
         self.node.setPos(self.pos)
 
@@ -169,6 +182,8 @@ class Goblin:
         """Returns True if this hit finished it off."""
         self.hp -= damage
         if self.hp > 0:
+            if self.boss:
+                self._lose_limbs()
             if self.bar is None:
                 self.bar = HealthBar(self.node, self.height / self.node.getScale().z)
             self.bar.set(self.hp / self.max_hp)
@@ -177,18 +192,71 @@ class Goblin:
             return False
         return True
 
+    def _lose_limbs(self):
+        """Drops limbs into self.shed as the King's health passes each BOSS_LIMBS share."""
+        legs_before = self._legs()
+        for share, name in C.BOSS_LIMBS:
+            if self.hp <= self.max_hp * share and name in self.rig.limbs:
+                limb = self.rig.limbs.pop(name)
+                limb.clearColorScale()
+                limb.wrtReparentTo(self.node.getParent())
+                self.shed.append(limb)
+        legs = self._legs()
+        if legs == legs_before:
+            return
+        factors = {2: 1.0, 1: C.BOSS_LIMP_SPEED, 0: C.BOSS_CRAWL_SPEED}
+        self.speed *= factors[legs] / factors[legs_before]
+        if legs == 1:
+            self.lean = 10 if "leg_l" in self.rig.limbs else -10
+        else:
+            self.lean = 0.0
+            # no legs: the body drops to the ground and drags itself along
+            self.sink = 0.75 * BOSS_SCALE
+            self.height = self.spec["height"] - self.sink
+        self.node.setZ(-self.sink)
+        self.node.setR(self.lean)
+
+    def _legs(self):
+        return sum(leg in self.rig.limbs for leg in ("leg_l", "leg_r"))
+
     def cell(self):
         return int(self.pos.x // 1), int(self.pos.y // 1)
 
+    def carry(self, coins):
+        self.coins += coins
+        if self.bag is None:
+            self.bag = coin_stack_model()
+            arm = self.rig.limbs.get("arm_l")
+            if arm is None:
+                # nothing to hold it with: it rides on top
+                self.bag.reparentTo(self.node)
+                self.bag.setPos(0, 0, self.height / self.node.getScale().z + 0.05)
+            elif self.kind == "goblin":
+                self.bag.reparentTo(arm)
+                self.bag.setPos(0, 0.05, -0.5)
+            else:
+                self.bag.reparentTo(arm)
+                self.bag.setPos(0, 0.6, -0.3)
+
+    def empty_hands(self):
+        self.coins = 0
+        if self.bag is not None:
+            self.bag.removeNode()
+            self.bag = None
+
     def update(self, dt, world, events, players):
-        """Appends events: ('castle', self), ('castle_hit', self), ('hurt', (player, self)), ('knock', self), ('smashed', cell), ('spotted', (player, self))."""
+        """Appends events: ('castle', self), ('castle_hit', self), ('hurt', (player, self)), ('knock', self), ('smashed', cell), ('spotted', (player, self)), ('grabbed', self), ('build', (player, self))."""
         if self.flash > 0:
             self.flash -= dt
             if self.flash <= 0:
                 self.node.clearColorScale()
 
+        if self.pushing:
+            return
         victim = self._player_in_reach(players)
         if victim:
+            if self.coins:
+                events.append(("build", (victim, self)))
             self._attack(dt, victim, events)
             return
         self.attacking = False
@@ -197,17 +265,38 @@ class Goblin:
         if prey is not self.prey and prey is not None:
             events.append(("spotted", (prey, self)))
         self.prey = prey
+        if prey and self.coins:
+            events.append(("build", (prey, self)))
         if prey:
-            self._chase(dt, world, prey, events)
+            self._chase(dt, world, prey.pos, events)
             return
 
+        pile = self._pile(world)
+        if pile:
+            to = pile.pos - self.pos
+            to.z = 0
+            if to.length() < C.PICKUP_RADIUS:
+                self.carry(world.take_pile(pile))
+                events.append(("grabbed", self))
+            else:
+                self._chase(dt, world, pile.pos, events)
+            return
+
+        self._to_castle(dt, world, events)
+
+    def _to_castle(self, dt, world, events):
         step = world.next_step(*self.cell())
         if step is None:
+            if not in_map(*self.cell()):
+                # freed off the edge of the map (a catapult crew): walk back on
+                to = Vec3(C.MAP_SIZE / 2, C.MAP_SIZE / 2, 0) - self.pos
+                to.z = 0
+                self._walk(dt, to, to.length())
             return
         to = Vec3(step[0] + 0.5, step[1] + 0.5, 0) - self.pos
         dist = to.length()
-        if in_castle(*step) and dist <= 1.05:
-            if not self.boss:
+        if in_castle(*step) and dist <= 1.05 + (self.radius - 0.45 if self.big else 0):
+            if not self.big:
                 events.append(("castle", self))
                 return
             self._face(to)
@@ -219,7 +308,7 @@ class Goblin:
         self._walk(dt, to, dist)
 
     def _player_in_reach(self, players):
-        vertical = 4.5 if self.boss else 1.2
+        vertical = 4.5 if self.big else 1.2
         for p in players:
             if not p.alive:
                 continue
@@ -245,6 +334,17 @@ class Goblin:
                 best, best_d = p, d
         return best
 
+    def _pile(self, world):
+        """The nearest pile of coins on the ground it can see, if it's free to grab one."""
+        if self.big or self.coins:
+            return None
+        near = [
+            p
+            for p in world.piles
+            if p.pos.z < 0.5 and (p.pos - self.pos).length() < self.spec["aggro"]
+        ]
+        return min(near, key=lambda p: (p.pos - self.pos).length(), default=None)
+
     def _attack(self, dt, victim, events):
         if not self.attacking:
             self.attacking = True
@@ -260,8 +360,8 @@ class Goblin:
         self.smash_timer += dt
         self._smash_pose()
 
-    def _chase(self, dt, world, prey, events):
-        to = prey.pos - self.pos
+    def _chase(self, dt, world, target, events):
+        to = target - self.pos
         to.z = 0
         dist = to.length()
         if dist < 1e-4:
@@ -269,12 +369,25 @@ class Goblin:
         ahead = self.pos + to / dist * (self.radius + 0.1)
         cell = (int(ahead.x // 1), int(ahead.y // 1))
         if world.height(*cell) > 0:
-            if cell in world.items:
+            if cell in world.items and world.items[cell].owner != C.BADDIE:
                 self._smash(dt, world, cell, to, events)
+                return
+            # slide along the castle (or a baddie tower) rather than stand stuck against it
+            for along in sorted(
+                (Vec3(to.x, 0, 0), Vec3(0, to.y, 0)), key=lambda v: -v.length()
+            ):
+                if along.length() < 0.05:
+                    continue
+                side = self.pos + along / along.length() * (self.radius + 0.1)
+                if world.height(int(side.x // 1), int(side.y // 1)) == 0:
+                    self._walk(dt, along, along.length())
+                    return
             return
         self._walk(dt, to, dist)
 
     def _smash(self, dt, world, cell, to, events):
+        if world.items[cell].owner == C.BADDIE:
+            return
         if int((self.smash_timer + dt) / KNOCK_EVERY) != int(
             self.smash_timer / KNOCK_EVERY
         ):
@@ -296,9 +409,12 @@ class Goblin:
         else:
             self.rig.walk(self._phase, legs=22, arms=0)
             for arm in ("arm_l", "arm_r"):
-                self.rig.limbs[arm].setP(6 * math.sin(self._phase * 0.5))
-            self.node.setR(4 * math.sin(self._phase))
-        self.node.setPos(self.pos.x, self.pos.y, abs(math.sin(self._phase)) * 0.06)
+                if arm in self.rig.limbs:
+                    self.rig.limbs[arm].setP(6 * math.sin(self._phase * 0.5))
+            wobble = 12 if self.lean else 4
+            self.node.setR(self.lean + wobble * math.sin(self._phase))
+        bob = abs(math.sin(self._phase)) * (0.25 if self.lean else 0.06)
+        self.node.setPos(self.pos.x, self.pos.y, bob - self.sink)
 
     def _smash_pose(self):
         t = self.smash_timer * (7 if self.boss else 12)
@@ -306,22 +422,76 @@ class Goblin:
             self.rig.limbs["arm_r"].setP(70 + 60 * math.sin(t))
         else:
             for arm in ("arm_l", "arm_r"):
-                self.rig.limbs[arm].setP(
-                    -25 * abs(math.sin(t)) + (20 if self.boss else 0)
-                )
-        self.rig.limbs["leg_l"].setP(0)
-        self.rig.limbs["leg_r"].setP(0)
+                if arm in self.rig.limbs:
+                    self.rig.limbs[arm].setP(
+                        -25 * abs(math.sin(t)) + (20 if self.boss else 0)
+                    )
+        for leg in ("leg_l", "leg_r"):
+            if leg in self.rig.limbs:
+                self.rig.limbs[leg].setP(0)
 
     def _face(self, direction):
         self.node.setH(math.degrees(math.atan2(-direction.x, direction.y)))
 
     def hit_by(self, p):
         dx, dy = p.x - self.pos.x, p.y - self.pos.y
-        return dx * dx + dy * dy < self.radius * self.radius and 0 <= p.z <= self.height
+        return (
+            self.solid
+            and dx * dx + dy * dy < self.radius * self.radius
+            and self.pos.z <= p.z <= self.pos.z + self.height
+        )
 
     def remove(self):
         self.alive = False
         self.node.removeNode()
+
+
+class FallingLimb:
+    """A limb knocked off the Zombie King: it tumbles, lies on the ground a while, then sinks away."""
+
+    LIE = 8.0
+    SINK = 1.5
+
+    def __init__(self, node, centre):
+        self.node = node
+        away = node.getPos() - centre
+        away.z = 0
+        if away.length() > 1e-4:
+            away.normalize()
+        self.vel = away * 2.5 + Vec3(0, 0, 4)
+        self.spin = Vec3(
+            random.uniform(-200, 200),
+            random.uniform(-300, 300),
+            random.uniform(-200, 200),
+        )
+        self.arm = node.getName().startswith("arm")
+        # half the thickness of the lying limb, at the King's scale
+        self.rest = 0.16 if self.arm else 0.25
+        self.age = 0.0
+        self.landed = None
+
+    def update(self, dt, world):
+        """Returns 'landed' the frame it hits the ground and 'gone' once it has sunk away."""
+        self.age += dt
+        n = self.node
+        if self.landed is None:
+            self.vel.z -= C.GRAVITY * dt
+            n.setPos(n.getPos() + self.vel * dt)
+            n.setHpr(n.getHpr() + self.spin * dt)
+            ground = world.height_at(n.getX(), n.getY()) + self.rest
+            if n.getZ() <= ground and self.vel.z < 0:
+                n.setZ(ground)
+                n.setHpr(n.getH(), 0 if self.arm else 90, 0)
+                self.landed = self.age
+                return "landed"
+            return None
+        lying = self.age - self.landed
+        if lying > self.LIE:
+            n.setZ(n.getZ() - dt * 0.8)
+            if lying > self.LIE + self.SINK:
+                n.removeNode()
+                return "gone"
+        return None
 
 
 class Poof:

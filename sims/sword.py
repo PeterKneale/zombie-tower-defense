@@ -3,6 +3,10 @@ sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]
 from panda3d.core import loadPrcFileData, ClockObject, Vec3
 loadPrcFileData("", "window-type offscreen\naudio-library-name null\nprint-pipe-types #f")
 from castle.game import Game
+import castle.config
+castle.config.CATAPULT_FROM_WAVE = 99  # sims/catapult.py covers the catapult
+castle.config.RIDERS_PER_WAVE = 0
+castle.config.PIGGY_EVERY_WAVE = False
 from castle.goblins import Goblin
 
 class Pad:
@@ -55,9 +59,12 @@ b, = setup([(8, 25, "goblin")]); b.speed = 0
 swings(1); print("goblin behind still alive", b.alive)
 f, = setup([(8, 30, "goblin")]); f.speed = 0
 swings(1); print("goblin 3.5 away still alive", f.alive)
-s.world.place(8, 26, "wall", 0)
+s.world.place(8, 26, "tower", 0)
 w, = setup([(8, 27, "goblin")], pos=(8.5, 26.5, 3.0)); w.speed = 0
-swings(1); print("goblin below wall-top still alive", w.alive)
+swings(1); print("goblin below tower-top still alive", w.alive)
+s.world.remove(8, 26); s.world.place(8, 26, "wall", 0)
+w, = setup([(8, 27, "goblin")], pos=(8.5, 26.5, 1.0)); w.speed = 0
+swings(2); print("goblin next to a 1-high wall-top player killed", not w.alive)
 print("sounds", sorted(set(played)))
 pad.press.add("switch weapon"); run(0.5)
 print("back to", p.weapon)

@@ -1,3 +1,5 @@
+import math
+
 from direct.gui.DirectGui import DirectFrame, DirectWaitBar
 from direct.gui.OnscreenText import OnscreenText
 from panda3d.core import CardMaker, TransparencyAttrib
@@ -12,16 +14,25 @@ HEART_PIXELS = [
     "..XXX..",
     "...X...",
 ]
+SHIELD_PIXELS = [
+    "XXXXXXX",
+    "XXXXXXX",
+    "XXXXXXX",
+    ".XXXXX.",
+    ".XXXXX.",
+    "..XXX..",
+]
 FULL = (0.95, 0.15, 0.2, 1)
 GOLD_TEXT = (1, 0.85, 0.25, 1)
 EMPTY = (0.25, 0.2, 0.22, 0.8)
+ICON_GAP = 0.065
 
 
-def pixel_heart(parent, size):
-    """A pixel-art heart made of little squares, centred on its node."""
-    root = parent.attachNewNode("heart")
-    rows, cols = len(HEART_PIXELS), len(HEART_PIXELS[0])
-    for r, row in enumerate(HEART_PIXELS):
+def pixel_icon(parent, size, pixels=HEART_PIXELS):
+    """A pixel-art icon made of little squares, centred on its node."""
+    root = parent.attachNewNode("icon")
+    rows, cols = len(pixels), len(pixels[0])
+    for r, row in enumerate(pixels):
         for c, ch in enumerate(row):
             if ch == "X":
                 cm = CardMaker("px")
@@ -39,11 +50,25 @@ class PlayerHud:
     def __init__(self, index, game, anchor):
         self.root = anchor.attachNewNode("hud")
         self.hearts = []
-        gap = 0.065
         for i in range(C.PLAYER_HEARTS):
-            heart = pixel_heart(self.root, 0.008)
-            heart.setPos((i - (C.PLAYER_HEARTS - 1) / 2) * gap, 0, 0.71)
+            heart = pixel_icon(self.root, 0.008)
+            heart.setPos((i - (C.PLAYER_HEARTS - 1) / 2) * ICON_GAP, 0, 0.71)
             self.hearts.append(heart)
+        armour = C.ARMOUR[game.armour[index]]
+        self.shield_colour = armour["colour"]
+        self.shields = []
+        for i in range(armour["shields"]):
+            shield = pixel_icon(self.root, 0.008, SHIELD_PIXELS)
+            shield.setPos((i - (armour["shields"] - 1) / 2) * ICON_GAP, 0, 0.645)
+            self.shields.append(shield)
+        self.horse_colour = C.PLAYER_COLORS[index]
+        self.horse_row = self.root.attachNewNode("horse-hearts")
+        self.horse_hearts = []
+        for i in range(C.HORSE_HEARTS):
+            heart = pixel_icon(self.horse_row, 0.008)
+            heart.setPos((i - (C.HORSE_HEARTS - 1) / 2) * ICON_GAP, 0, 0.58)
+            self.horse_hearts.append(heart)
+        self.horse_row.hide()
         # render2d spans -1..1 whatever the window shape, so these always cover exactly one half
         x0, x1 = (-1, 0) if index == 0 else (0, 1)
         self.overlays = game.render2d.attachNewNode("overlays")
@@ -70,6 +95,14 @@ class PlayerHud:
     def update(self, player):
         for i, heart in enumerate(self.hearts):
             heart.setColor(FULL if i < player.hearts else EMPTY)
+        for i, shield in enumerate(self.shields):
+            shield.setColor(self.shield_colour if i < player.shields else EMPTY)
+        if player.horse:
+            self.horse_row.show()
+            for i, heart in enumerate(self.horse_hearts):
+                heart.setColor(self.horse_colour if i < player.horse.hearts else EMPTY)
+        else:
+            self.horse_row.hide()
         self.flash["frameColor"] = (1, 0, 0, min(0.45, player.hurt_flash))
         if player.knocked > 0:
             self.grey.show()
@@ -87,20 +120,21 @@ class PlayerHud:
 
 
 class BossBar:
-    def __init__(self, game):
+    def __init__(self, game, name="ZOMBIE KING", z=0.6, colour=(0.75, 0.1, 0.15, 1)):
+        self.name = name
         self.bar = DirectWaitBar(
             parent=game.aspect2d,
             range=1,
             value=1,
-            pos=(0, 0, 0.6),
+            pos=(0, 0, z),
             scale=(0.6, 1, 0.6),
-            barColor=(0.75, 0.1, 0.15, 1),
+            barColor=colour,
             frameColor=(0.1, 0.1, 0.1, 0.85),
         )
         self.label = OnscreenText(
             "",
             parent=game.aspect2d,
-            pos=(0, 0.665),
+            pos=(0, z + 0.065),
             scale=0.055,
             fg=GOLD_TEXT,
             shadow=(0, 0, 0, 1),
@@ -115,7 +149,7 @@ class BossBar:
 
     def update(self, boss):
         self.bar["value"] = boss.hp
-        self.label.setText(f"ZOMBIE KING  {boss.hp} hearts")
+        self.label.setText(f"{self.name}  {math.ceil(boss.hp)} hearts")
 
     def hide(self):
         self.bar.hide()
