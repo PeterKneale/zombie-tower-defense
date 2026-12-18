@@ -4,6 +4,10 @@ from panda3d.core import loadPrcFileData, ClockObject, Vec3
 loadPrcFileData("", "window-type offscreen\naudio-library-name null\nprint-pipe-types #f")
 from castle import config as C
 from castle.game import Game
+import castle.config
+castle.config.CATAPULT_FROM_WAVE = 99  # sims/catapult.py covers the catapult
+castle.config.RIDERS_PER_WAVE = 0
+castle.config.PIGGY_EVERY_WAVE = False
 
 class Pad:
     left=(0,0); right=(0,0); lt=0; rt=0

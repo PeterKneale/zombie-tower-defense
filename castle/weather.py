@@ -98,7 +98,7 @@ class Storm:
             self.thunder_in -= dt
             if self.thunder_in <= 0:
                 self.thunder_in = None
-                self.game.sfx.play("boom", volume=0.8, rate=0.45, vary=0.15)
+                self.game.sfx.play("rumble", vary=0.15)
         if self.level < 0.6:
             return
         self.strike_in -= dt

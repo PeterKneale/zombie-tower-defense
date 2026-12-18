@@ -2,7 +2,7 @@ import heapq
 import math
 from dataclasses import dataclass
 
-from panda3d.core import Vec3
+from panda3d.core import NodePath, TextNode, Vec3
 
 from . import config as C
 from .voxels import BoxMesh, VoxelMesher
@@ -15,7 +15,12 @@ ROOF = (0.72, 0.18, 0.14, 1)
 POLE = (0.4, 0.3, 0.2, 1)
 FLAG = (1.0, 0.85, 0.2, 1)
 TOWER_TOP = (0.5, 0.5, 0.56, 1)
+EMBER = (1.0, 0.45, 0.1, 1)
+BRAZIER = (0.2, 0.18, 0.16, 1)
 CROSSBOW = (0.45, 0.3, 0.15, 1)
+BADDIE_TOP = (0.2, 0.3, 0.15, 1)
+COIN = (1.0, 0.8, 0.2, 1)
+COIN_EDGE = (0.8, 0.55, 0.1, 1)
 
 
 @dataclass
@@ -23,6 +28,30 @@ class Item:
     kind: str
     owner: int
     hp: float
+    coins: int = 0
+
+
+@dataclass
+class Pile:
+    pos: Vec3
+    coins: int
+    node: NodePath
+
+
+STACKS = [(0, 0, 4), (0.25, 0.05, 3), (-0.1, 0.25, 2), (0.15, -0.24, 3)]
+
+
+def coin_stack_model(stacks=1):
+    m = BoxMesh()
+    for ox, oy, height in STACKS[:stacks]:
+        for i in range(height):
+            j = 0.02 * (i % 3 - 1)
+            m.box(
+                (ox - 0.12 + j, oy - 0.12 - j, i * 0.07),
+                (0.24, 0.24, 0.06),
+                COIN if i % 2 else COIN_EDGE,
+            )
+    return m.node_path("coins")
 
 
 def in_castle(x, y):
@@ -53,12 +82,18 @@ class World:
         self.root = parent.attachNewNode("world")
         self.atlas = atlas
         self.items = {}
+        self.piles = []
+        self.chests = []  # only during a fight
+        self.powerups = []  # only during a fight
+        self.golems = []
+        self.horses = []
         self.blocks = {}
         self.tints = {}
         self._chunks = {}
         self._decor = {}
         self.flags = []
         self.fires = []
+        self.tower_fires = {}  # cell -> flame position on a fire tower
         self.time = 0.0
         self.flow = {}
         for x in range(C.MAP_SIZE):
@@ -101,6 +136,7 @@ class World:
             and not is_border(x, y)
             and not in_castle(x, y)
             and (x, y) not in self.items
+            and not any(g.home == (x, y) for g in self.golems + self.horses)
         )
 
     def place(self, x, y, kind, owner):
@@ -118,9 +154,40 @@ class World:
             for z in range(C.ITEMS[item.kind]["height"]):
                 self.blocks.pop((x, y, z), None)
             self._decor.pop((x, y)).removeNode()
+            self.tower_fires.pop((x, y), None)
             self._refresh_around(x, y)
         self.recompute_flow()
         return item
+
+    def drop_coins(self, pos, coins):
+        x = max(1.3, min(C.MAP_SIZE - 1.3, pos.x))
+        y = max(1.3, min(C.MAP_SIZE - 1.3, pos.y))
+        at = Vec3(x, y, self.height_at(x, y))
+        for pile in self.piles:
+            if (pile.pos - at).length() < C.PICKUP_RADIUS:
+                coins += self.take_pile(pile)
+                at = pile.pos
+                break
+        node = self.root.attachNewNode("pile")
+        node.setPos(at)
+        coin_stack_model(min(4, 1 + coins // 30)).reparentTo(node)
+        label = TextNode("pile-label")
+        label.setText(str(coins))
+        label.setAlign(TextNode.ACenter)
+        label.setTextColor(COIN)
+        label.setShadow(0.06, 0.06)
+        label.setShadowColor(0, 0, 0, 1)
+        text = node.attachNewNode(label)
+        text.setZ(0.7)
+        text.setScale(0.45)
+        text.setBillboardPointEye()
+        text.setLightOff(1)
+        self.piles.append(Pile(at, coins, node))
+
+    def take_pile(self, pile):
+        self.piles.remove(pile)
+        pile.node.removeNode()
+        return pile.coins
 
     def damage(self, x, y, amount):
         """Returns True if the block column was destroyed."""
@@ -251,7 +318,7 @@ class World:
         self._flag(decor, mid, mid, C.CASTLE_HEIGHT + 2.9, 1.2, 0.7, FLAG)
 
     def _item_decor(self, x, y, kind, owner):
-        colour = C.PLAYER_COLORS[owner]
+        colour = C.OWNER_COLORS[owner]
         h = C.ITEMS[kind]["height"]
         m = BoxMesh()
         if kind == "wall":
@@ -259,15 +326,34 @@ class World:
             m.box((x + 0.05, y + 0.05, h), (0.3, 0.3, 0.3), (0.55, 0.55, 0.57, 1))
             m.box((x + 0.65, y + 0.65, h), (0.3, 0.3, 0.3), (0.55, 0.55, 0.57, 1))
         else:
+            baddie = owner == C.BADDIE
             m.box((x - 0.02, y - 0.02, 1.4), (1.04, 1.04, 0.2), colour)
+            if baddie:
+                m.box((x - 0.02, y - 0.02, h - 0.6), (1.04, 1.04, 0.2), colour)
+                for ex in (0.25, 0.6):
+                    m.box(
+                        (x + ex, y - 0.04, h - 1.1),
+                        (0.15, 0.04, 0.15),
+                        (1, 0.15, 0.1, 1),
+                    )
             for cx, cy in ((0, 0), (0.7, 0), (0, 0.7), (0.7, 0.7)):
-                m.box((x + cx, y + cy, h), (0.3, 0.3, 0.4), TOWER_TOP)
+                m.box(
+                    (x + cx, y + cy, h),
+                    (0.3, 0.3, 0.4),
+                    BADDIE_TOP if baddie else TOWER_TOP,
+                )
             m.box((x + 0.46, y + 0.46, h), (0.08, 0.08, 1.8), POLE)
-            m.box((x + 0.2, y + 0.42, h + 0.25), (0.6, 0.16, 0.1), CROSSBOW)
-            m.box((x + 0.44, y + 0.2, h + 0.25), (0.12, 0.6, 0.1), CROSSBOW)
+            if kind == "fire tower":
+                m.box((x - 0.02, y - 0.02, h - 0.6), (1.04, 1.04, 0.2), EMBER)
+                m.box((x + 0.25, y + 0.25, h + 0.3), (0.5, 0.5, 0.15), BRAZIER)
+                m.box((x + 0.3, y + 0.3, h + 0.42), (0.4, 0.4, 0.05), EMBER)
+                self.tower_fires[(x, y)] = Vec3(x + 0.5, y + 0.5, h + 0.5)
+            else:
+                m.box((x + 0.2, y + 0.42, h + 0.25), (0.6, 0.16, 0.1), CROSSBOW)
+                m.box((x + 0.44, y + 0.2, h + 0.25), (0.12, 0.6, 0.1), CROSSBOW)
         node = m.node_path(f"{kind}-decor-{x}-{y}")
         node.reparentTo(self.root)
-        if kind == "tower":
+        if kind != "wall":
             self._flag(node, x + 0.5, y + 0.5, h + 1.7, 0.6, 0.45, colour)
         return node
 
@@ -290,3 +376,5 @@ class World:
             flag.setSx(1 + 0.06 * math.sin(t * 3.1))
             live.append((flag, phase))
         self.flags = live
+        for pile in self.piles:
+            pile.node.find("coins").setH(self.time * 60)

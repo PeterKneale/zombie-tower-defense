@@ -31,14 +31,18 @@ ACTIONS = {
     "cursor right": ["right"],
     "build wall": ["a"],
     "build tower": ["x"],
+    "build golem": ["rt"],
+    "build horse": ["lt"],
     "remove": ["b"],
     "better armour": ["rb"],
     "cheaper armour": ["lb"],
     "ready": ["y", "start"],
+    "swap players": ["back"],
     "jump": ["a"],
     "fire": ["rt"],
     "switch weapon": ["x"],
     "back to castle": ["y"],
+    "ride": ["b"],
     "play again": ["a"],
 }
 
